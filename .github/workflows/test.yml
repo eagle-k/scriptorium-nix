@@ -1,0 +1,58 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # Mondays, to notice when changes in Scriptorium break the shell
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - versions
+          - dotnet
+          - js
+          - ts
+          - py
+          - beam
+          - docs
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The Ubuntu runner can start generic Linux binaries, which would hide
+      # failures. Like NixOS without nix-ld, this image has no /lib64 loader.
+      - name: Test in a container without /lib64
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          docker run --rm \
+            --volume "$PWD:/scriptorium-nix:ro" \
+            --env NIX_CONFIG="experimental-features = nix-command flakes" \
+            --env LC_ALL=C.UTF-8 \
+            --env TARGET \
+            nixos/nix:2.35.6 \
+            sh -euc '
+              test ! -e /lib64/ld-linux-x86-64.so.2
+              mkdir /work && cd /work
+              nix flake check --no-write-lock-file path:/scriptorium-nix
+              nix develop --no-write-lock-file path:/scriptorium-nix --command bash /scriptorium-nix/ci/test-scriptorium.sh "$TARGET"
+            '
