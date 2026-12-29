@@ -28,6 +28,10 @@
       # Playwright downloads a browser again unless it has this marker.
       markInstalled = "touch $out/INSTALLATION_COMPLETE";
       components = pkgs.playwright-driver.components;
+
+      # Without any fonts, text has no height in Chromium and pages can crash.
+      fallbackFonts = pkgs.makeFontsConf { fontDirectories = [ pkgs.dejavu_fonts ]; };
+
       playwrightBrowsers = pkgs.linkFarm "playwright-browsers" {
         "chromium-${chromiumRevision}" = components.chromium.overrideAttrs {
           src = fetchChromium "chrome-linux64"
@@ -96,6 +100,12 @@
           mkdir -p "$PLAYWRIGHT_BROWSERS_PATH"
           ln -sfn ${playwrightBrowsers}/* "$PLAYWRIGHT_BROWSERS_PATH/"
           unset scriptorium_cache
+
+          # Minimal containers, such as the one in CI, have no fonts. Leave the
+          # configuration of other systems alone.
+          if [ ! -e /etc/fonts/fonts.conf ] && [ -z "''${FONTCONFIG_FILE:-}" ]; then
+            export FONTCONFIG_FILE=${fallbackFonts}
+          fi
         '';
       };
     };
